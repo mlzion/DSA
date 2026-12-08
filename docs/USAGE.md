@@ -47,12 +47,12 @@ This checks GM percussion note numbers 35–81 at velocity 80 and renders notes 
 
 - Offline deterministic FluidSynth rendering with chorus and reverb disabled.
 - Defaults: 44.1 kHz, stereo, 24-bit PCM WAV, velocity 40/80/120, synth gain 0.2, 100 ms note hold, up to 8 s of decay capture.
-- `--note-hold` and `--max-tail` control hold and tail durations. A tail is stopped after at least 500 ms when RMS remains below `--silence-db` for 250 ms, or at the configured maximum. A `tail_limit_reached` diagnostic calls out max-tail truncation risk.
+- `--note-hold` and `--max-tail` control hold and tail durations. After note-off, a tail is stopped when no samples exceed `--silence-db` for 250 ms, or at the configured maximum. The stored file is trimmed to the last above-threshold point plus a 50 ms guard, preserving natural decays while avoiding the fixed minimum durations that earlier caused same-length outputs. A `tail_limit_reached` diagnostic calls out max-tail truncation risk.
 - Samples are not peak-normalized. FluidSynth gain is consistent across all renders, so layer and instrument dynamics remain relative within the render set.
 - The 24-bit writer clamps out-of-range floating point values and reports the pre-clamp peak. Any `clipped: true` row needs review; do not treat clamp as a repair strategy.
 - Output is stereo, retaining FluidSynth's preset panning. It does not preserve mono file layout because the SF2 may pan samples through the synthesis engine.
 - Exclusive-class behavior is not modeled between different notes in one simultaneous performance. Each file is rendered with the percussion channel silenced first, which isolates note output. It cannot emulate choke interactions; pairwise choke testing would require sequenced multi-note renders.
-- Reproducibility depends on using the same SF2 bytes, FluidSynth build, settings, platform and arguments. Source and output SHA-256 values are recorded. No per-layer normalization or synthetic velocity timbral changes are added.
+- Reproducibility depends on using the same SF2 bytes, FluidSynth build, settings, platform and arguments. Source SHA-256, FluidSynth version, settings, and output SHA-256 values are recorded. No per-layer normalization or synthetic velocity timbral changes are added.
 - An exact file hash flags exact duplicates only. Similarity across separate files/kits is a review task and is not yet automatically scored.
 
 ## Manifest

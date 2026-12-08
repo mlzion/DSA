@@ -58,6 +58,11 @@ class FluidSynth:
         L.fluid_synth_write_float.restype = C.c_int
         L.delete_fluid_synth.argtypes = [C.c_void_p]
         L.delete_fluid_settings.argtypes = [C.c_void_p]
+        L.fluid_version.argtypes = [C.POINTER(C.c_int), C.POINTER(C.c_int), C.POINTER(C.c_int)]
+        L.fluid_version.restype = None
+        fv = [C.c_int(), C.c_int(), C.c_int()]
+        L.fluid_version(*(C.byref(v) for v in fv))
+        self.version = ".".join(str(v.value) for v in fv)
         self.settings = L.new_fluid_settings()
         if not self.settings:
             raise RuntimeError("could not create FluidSynth settings")
@@ -104,6 +109,8 @@ class FluidSynth:
         peak = 0.0
         silent_run = 0
         total_tail = 0
+        frames_generated = 0
+        last_active_frame = 0
         threshold = 10.0 ** (silence_db / 20.0)
 
         def get_block(n):
@@ -118,29 +125,40 @@ class FluidSynth:
         remaining = hold_frames
         while remaining:
             n = min(block, remaining)
-            l, r = get_block(n); left_chunks.append(l); right_chunks.append(r); remaining -= n
+            l, r = get_block(n)
+            active = [i for i, (lv, rv) in enumerate(zip(l, r)) if max(abs(lv), abs(rv)) >= threshold]
+            if active: last_active_frame = frames_generated + active[-1]
+            left_chunks.append(l); right_chunks.append(r); remaining -= n; frames_generated += n
         L.fluid_synth_noteoff(synth, channel, note)
         while total_tail < tail_limit:
             n = min(block, tail_limit - total_tail)
             l, r = get_block(n)
             energy = sum(x*x for x in l) + sum(x*x for x in r)
             rms = math.sqrt(energy / max(1, 2*n))
+            active = [i for i, (lv, rv) in enumerate(zip(l, r)) if max(abs(lv), abs(rv)) >= threshold]
+            if active:
+                last_active_frame = frames_generated + active[-1]
             left_chunks.append(l); right_chunks.append(r)
-            total_tail += n
-            silent_run = silent_run + n if rms < threshold else 0
-            # Keep 250 ms of low-level tail before trimming, but always render at least 500 ms.
-            if total_tail >= int(0.5 * rate) and silent_run >= int(0.25 * rate):
+            total_tail += n; frames_generated += n
+            silent_run = silent_run + n if not active and rms < threshold else 0
+            # Wait through 250 ms below the threshold, then retain a short tail guard.
+            if silent_run >= int(0.25 * rate):
                 break
         frames = array("f"); right = array("f")
         for chunk in left_chunks: frames.extend(chunk)
         for chunk in right_chunks: right.extend(chunk)
+        tail_complete = silent_run >= int(.25*rate)
+        if tail_complete:
+            keep_to = min(len(frames), last_active_frame + 1 + int(.05 * rate))
+            frames, right = frames[:keep_to], right[:keep_to]
+        tail_frames_kept = max(0, len(frames) - hold_frames)
         # Remove excessive pre-onset padding while retaining 5 ms of attack context.
         first = next((i for i, (l, r) in enumerate(zip(frames, right))
                       if max(abs(l), abs(r)) >= threshold), len(frames))
         start = max(0, first - int(0.005 * rate))
         if start:
             frames, right = frames[start:], right[start:]
-        return frames, right, peak, total_tail, (silent_run >= int(.25*rate))
+        return frames, right, peak, tail_frames_kept, tail_complete
 
     def close(self):
         if getattr(self, "synth", None):
@@ -285,6 +303,7 @@ def render(args):
     finally:
         synth.close()
     manifest = {"schema_version": 1, "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "fluidsynth_version": synth.version,
                 "source_file": str(sf), "source_sha256": source_digest,
                 "source_name": source, "kit": args.kit or kit, "settings": {
                     "sample_rate": args.rate, "bit_depth": args.bit_depth, "stereo": True,

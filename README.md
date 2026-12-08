@@ -4,7 +4,7 @@ DSA is a small Linux-first workflow for assessing SoundFont percussion and rende
 
 ## Status
 
-The DSA-02 converter is implemented and smoke-tested. DSA-01 source/license assessment remains incomplete because exact binaries and redistribution terms have not been verified for the target versions. DSA-03's redistributable prototype is therefore blocked: **no WAV library is included or released**. DSA-04/05 bulk work has not started.
+The DSA-02 converter is implemented. A DSA-03 FluidR3 GM Standard kit prototype has been generated for private owner evaluation. Its WAV library and ZIP are delivered privately and are not committed or published as a GitHub release. DSA-01 assessment of GeneralUser GS and MuseScore General HQ remains incomplete. DSA-04/05 bulk work has not started.
 
 Read [project status](STATUS.md), [SoundFont assessment](docs/SOUNDFONT_ASSESSMENT.md), and [licensing gate](docs/LICENSING.md).
 
@@ -30,4 +30,4 @@ Defaults are 44.1 kHz, 24-bit PCM, stereo, no reverb/chorus, and velocities 40/8
 
 ## Source and output policy
 
-Keep source `.sf2`/`.sf3` files and generated `.wav` libraries out of Git. Review the exact source terms before distributing isolated rendered samples. No prototype or release ZIP is included until redistribution rights are established.
+Keep source `.sf2`/`.sf3` files and generated `.wav` libraries out of Git. The private prototype includes the FluidR3 MIT notice. Public distribution remains subject to the documented owner review and is not part of DSA-03.
