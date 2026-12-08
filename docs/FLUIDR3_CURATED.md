@@ -57,8 +57,8 @@ Prepared redistribution ZIPs include the exact MIT notice, source/checksum infor
 
 | Package | Size (bytes) | SHA-256 |
 |---|---:|---|
-| FluidR3_melodic.zip | 142,008,563 | `5c508d0a5755c42544c9dd24c983b177ba40ba64f205ba6bbbf8e3bc98ca6ed3` |
-| FluidR3_percussion.zip | 12,964,489 | `ce63032f97a94e5211a561ddf07e87c7e4d0007137c1b30a6794b5ad9809ddc4` |
-| FluidR3_sound_effects.zip | 2,088,677 | `5422e9c6d8d2c3e8de89c5dbdd0f0106a533864fad9eb02f2e53b292db195152` |
+| FluidR3_melodic.zip | 142,008,566 | `4c6fc960662b7e389848e6a811e8ac2e326f99e21bf51625e3f05dea17cb6c24` |
+| FluidR3_percussion.zip | 12,964,492 | `7e05ed6569776ec8cb2c38bf0fb18ab1ddef1115bc2a2ec4a1233a150f1eba2e` |
+| FluidR3_sound_effects.zip | 2,088,680 | `00a47dc8acdd798986c177e45d6b96b75b5941ed39c561c590c114ac2ae715d5` |
 
-Catalog and package checksums are also in [manifests/FluidR3_artifacts.sha256](../manifests/FluidR3_artifacts.sha256). These packages are prepared locally; they are not yet GitHub release assets. FluidR3 GM 3.1 includes Frank Wen's MIT notice. Preserve it in every redistributed package. MuseScore General HQ was not processed because its exact edition and matching license have not been verified. GeneralUser GS remains deferred. Do not merge catalogs across source libraries.
+Catalog and package checksums are also in [manifests/FluidR3_artifacts.sha256](../manifests/FluidR3_artifacts.sha256). The manually triggered [GitHub Actions release workflow](../.github/workflows/dsa-04-fluidr3-release.yml) rebuilds and verifies these packages, publishes them under `dsa-04-fluidr3`, checks public URLs, and uploads a 90-day Actions artifact if release publication or URL checks fail. FluidR3 GM 3.1 includes Frank Wen's MIT notice. Preserve it in every redistributed package. MuseScore General HQ was not processed because its exact edition and matching license have not been verified. GeneralUser GS remains deferred. Do not merge catalogs across source libraries.

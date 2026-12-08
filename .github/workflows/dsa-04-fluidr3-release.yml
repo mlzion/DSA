@@ -1,0 +1,135 @@
+name: DSA-04 FluidR3 release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dsa-04-fluidr3-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out verified DSA source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run DSA tests
+        run: python3 -m unittest discover -v
+
+      - name: Acquire and verify FluidR3 GM 3.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/source
+          archive=build/source/fluid-soundfont_3.1.orig.tar.gz
+          curl --fail --location --retry 3 \
+            'https://cdn-fastly.deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont_3.1.orig.tar.gz' \
+            --output "$archive"
+          echo '2621acaa1c78e4abdb24bdd163230cc577e61276936d6aa6e3180582142f0343  '"$archive" | sha256sum --check
+          mkdir -p build/source/extracted
+          tar -xzf "$archive" -C build/source/extracted
+          sf2=build/source/extracted/fluid-soundfont-3.1/FluidR3_GM.sf2
+          test -f "$sf2"
+          echo "sf2=$sf2" >> "$GITHUB_OUTPUT"
+        id: source
+
+      - name: Generate catalogs and licensed release packages
+        run: |
+          set -euo pipefail
+          python3 sf2_split.py "${{ steps.source.outputs.sf2 }}" \
+            --out-dir build/catalogs --source-name FluidR3
+          python3 scripts/package_fluidr3.py \
+            --sf2 "${{ steps.source.outputs.sf2 }}" \
+            --catalog-dir build/catalogs \
+            --output-dir build/release
+          cd build/release
+          for checksum in FluidR3_*.zip.sha256; do sha256sum --check "$checksum"; done
+          sha256sum --check FluidR3_SHA256SUMS.txt
+
+      - name: Publish GitHub release
+        id: release
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dsa-04-fluidr3
+          target_commitish: ${{ github.sha }}
+          name: DSA-04 Curated FluidR3 catalogs
+          body: |
+            Curated, self-contained FluidR3 GM 3.1 SoundFont catalogs.
+
+            Source archive SHA-256: `2621acaa1c78e4abdb24bdd163230cc577e61276936d6aa6e3180582142f0343`
+
+            Each package contains Frank Wen's original MIT notice, source and modification information, and preset mapping manifest. Catalogs preserve the source PCM data and are split into melodic families, percussion, and sound effects.
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          files: |
+            build/release/FluidR3_melodic.zip
+            build/release/FluidR3_melodic.zip.sha256
+            build/release/FluidR3_percussion.zip
+            build/release/FluidR3_percussion.zip.sha256
+            build/release/FluidR3_sound_effects.zip
+            build/release/FluidR3_sound_effects.zip.sha256
+            build/release/FluidR3_SHA256SUMS.txt
+      - name: Verify public release downloads
+        id: public_check
+        if: steps.release.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          base='https://github.com/mlzion/DSA/releases/download/dsa-04-fluidr3'
+          for asset in \
+            FluidR3_melodic.zip FluidR3_melodic.zip.sha256 \
+            FluidR3_percussion.zip FluidR3_percussion.zip.sha256 \
+            FluidR3_sound_effects.zip FluidR3_sound_effects.zip.sha256 \
+            FluidR3_SHA256SUMS.txt; do
+            code=$(curl --fail --silent --show-error --location --retry 3 \
+              --output /dev/null --write-out '%{http_code}' --head "$base/$asset")
+            test "$code" = 200
+            echo "Public asset verified: $base/$asset"
+          done
+
+      - name: Upload Actions artifact fallback
+        id: fallback
+        if: steps.release.outcome != 'success' || steps.public_check.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsa-04-fluidr3-release-assets
+          path: build/release/*
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Write delivery summary
+        if: always()
+        shell: bash
+        run: |
+          if [[ '${{ steps.release.outcome }}' == 'success' && '${{ steps.public_check.outcome }}' == 'success' ]]; then
+            {
+              echo '## FluidR3 release published and checked'
+              echo 'Release: https://github.com/mlzion/DSA/releases/tag/dsa-04-fluidr3'
+              echo 'Direct packages:'
+              echo '- https://github.com/mlzion/DSA/releases/download/dsa-04-fluidr3/FluidR3_melodic.zip'
+              echo '- https://github.com/mlzion/DSA/releases/download/dsa-04-fluidr3/FluidR3_percussion.zip'
+              echo '- https://github.com/mlzion/DSA/releases/download/dsa-04-fluidr3/FluidR3_sound_effects.zip'
+              echo 'All public asset URLs returned HTTP 200 after redirect.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo '## GitHub release unavailable; fallback artifact uploaded'
+              echo 'The ZIP packages and checksums are available in the workflow run artifact named `dsa-04-fluidr3-release-assets`.'
+              echo 'The workflow logs contain the release or public-download verification error.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
