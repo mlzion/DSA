@@ -1,5 +1,15 @@
 # Conversion utility usage
 
+## Split an SF2 by General MIDI family
+
+`sf2_split.py` creates one self-contained SF2 per nonempty General MIDI program family. It preserves descriptive preset names, sample PCM, local/global zones, generators, and modulators while rebuilding bank/program addresses and pruning unreferenced instruments and samples. Melodic/effect presets are placed in bank 0 with sequential program numbers within their catalog. Bank-128 percussion kits retain their bank and original program assignments.
+
+```sh
+python3 sf2_split.py /path/to/source.sf2 --out-dir catalogs --source-name FluidR3
+```
+
+The output includes a `mapping-manifest.json` with source/output hashes, original and new addresses, per-catalog byte and preset/instrument/sample counts, and sample overlap. It does not alter the input file. Keep each catalog from its source library separate. The utility follows the standard GM 0–127 family ranges; verify source-specific preset naming and licensing before redistribution. See [FluidR3 curated catalog verification](FLUIDR3_CURATED.md) for the audited source, full inventory, checksums, verification procedure, and benchmark results.
+
 ## Install
 
 Debian/Ubuntu:

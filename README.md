@@ -1,10 +1,10 @@
 # DSA — Drum Samples Acquisition
 
-DSA is a small Linux-first workflow for assessing SoundFont percussion and rendering individual MIDI notes to WAV. It is independent of SimpleDAW and has no SimpleDAW dependency.
+DSA is a Linux-first toolkit for inspecting, curating, and rendering SoundFont resources. It is independent of SimpleDAW and has no SimpleDAW dependency.
 
 ## Status
 
-The DSA-02 converter is implemented. A DSA-03 FluidR3 GM Standard kit prototype has been generated for private owner evaluation. Its WAV library and ZIP are delivered privately and are not committed or published as a GitHub release. DSA-01 assessment of GeneralUser GS and MuseScore General HQ remains incomplete. DSA-04/05 bulk work has not started.
+The DSA-02 WAV renderer is retained. DSA-04 adds a reusable SF2 family splitter and verified FluidR3 GM 3.1 catalogs. Read [curated catalog verification](docs/FLUIDR3_CURATED.md) and [project status](STATUS.md). MuseScore General HQ remains gated on verification of its exact edition and license; GeneralUser GS remains deferred.
 
 Read [project status](STATUS.md), [SoundFont assessment](docs/SOUNDFONT_ASSESSMENT.md), and [licensing gate](docs/LICENSING.md).
 
@@ -22,6 +22,7 @@ The Python utility uses only the standard library and `ctypes`; no PyPI runtime 
 python3 dsa.py inspect --sf2 /path/to/source.sf2
 python3 dsa.py render --sf2 /path/to/source.sf2 --bank 128 --program 0 \
   --notes 36,38,42 --velocities 40,80,120 --out DrumSamples
+python3 sf2_split.py /path/to/FluidR3_GM.sf2 --out-dir catalogs --source-name FluidR3
 ```
 
 For practical automatic note detection, use `--auto-notes` to probe GM percussion notes 35–81. This only identifies notes that produce audio; verify their meaning and mappings by listening. See [usage](docs/USAGE.md).
@@ -30,4 +31,4 @@ Defaults are 44.1 kHz, 24-bit PCM, stereo, no reverb/chorus, and velocities 40/8
 
 ## Source and output policy
 
-Keep source `.sf2`/`.sf3` files and generated `.wav` libraries out of Git. The private prototype includes the FluidR3 MIT notice. Public distribution remains subject to the documented owner review and is not part of DSA-03.
+Keep source `.sf2`/`.sf3` files, derived catalog binaries, and generated `.wav` libraries out of Git. Preserve the source library's required notices in any redistribution package. FluidR3 source version, checksums, catalog inventory, and verification are documented in [docs/FLUIDR3_CURATED.md](docs/FLUIDR3_CURATED.md).
