@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# DSA source assets and generated libraries (keep out of Git history)
+*.sf2
+*.sf3
+*.wav
+DrumSamples/
+*.zip
