@@ -231,6 +231,7 @@ def select_lists(data, lists, selected, source_name):
             new_pm.extend(mods)
             bag_index += 1
         manifest.append({"source": source_name, "preset": preset["name"],
+                         "original_index": preset["index"],
                          "original": {"bank": original_bank, "program": original_program},
                          "new": {"bank": target_bank, "program": target_program}})
     new_pg.append(old[b"pgen"][-1])
@@ -288,7 +289,10 @@ def main():
     for preset in presets:
         if preset["bank"] == 128:
             groups["Percussion"].append(preset)
-        elif preset["bank"] == 0 or preset["bank"] in (8, 9, 16):
+        else:
+            # MuseScore HQ uses additional melodic banks for alternate and
+            # expressive presets. Preserve every non-percussion bank and group
+            # it by the preset's GM program family.
             family = GM_FAMILY.get(preset["program"], "Sound Effects")
             groups[family].append(preset)
     all_manifest = {"source_name": args.source_name, "source_file": args.source.name,
