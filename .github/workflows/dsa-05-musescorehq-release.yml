@@ -1,0 +1,242 @@
+name: DSA-05 MuseScore General HQ release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dsa-05-musescorehq-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out DSA source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FluidSynth
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libfluidsynth3
+      - name: Run repository tests
+        run: python3 -m unittest discover -v
+
+      - name: Acquire exact Debian package and verify indexed checksum
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=musescore-general-soundfont-lossless
+          version=$(apt-cache policy "$package" | awk '/Candidate:/ {print $2}')
+          test -n "$version" && test "$version" != '(none)'
+          mkdir -p build/source build/source/extracted
+          (cd build/source && apt-get download "$package=$version")
+          deb=$(find build/source -maxdepth 1 -name '*.deb' -print -quit)
+          test -n "$deb"
+          actual=$(sha256sum "$deb" | awk '{print $1}')
+          indexed=$(apt-cache show "$package=$version" | awk '/^SHA256:/ {print $2; exit}')
+          test -n "$indexed" && test "$actual" = "$indexed" || { echo "::error::Package SHA-256 differs from Debian index"; exit 1; }
+          deb_version=$(dpkg-deb -f "$deb" Version)
+          test "$deb_version" = "$version"
+          dpkg-deb -x "$deb" build/source/extracted
+          sf2=$(find build/source/extracted -type f -iname '*.sf2' -print -quit)
+          count=$(find build/source/extracted -type f -iname '*.sf2' | wc -l)
+          test "$count" -eq 1 || { echo "::error::Expected one SF2, found $count"; exit 1; }
+          copyright_file=build/source/extracted/usr/share/doc/$package/copyright
+          test -s "$copyright_file" || { echo "::error::Debian copyright notice missing"; exit 1; }
+          sf2_sha=$(sha256sum "$sf2" | awk '{print $1}')
+          printf 'package_version=%s\npackage_sha256=%s\nsf2_sha256=%s\nsf2_path=%s\ncopyright_path=%s\n' "$version" "$actual" "$sf2_sha" "$sf2" "$copyright_file" >> "$GITHUB_OUTPUT"
+          echo "Debian package version: $version; package SHA-256: $actual; source SF2 SHA-256: $sf2_sha" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify SF2-specific license before processing
+        env:
+          SF2_PATH: ${{ steps.source.outputs.sf2_path }}
+          COPYRIGHT_PATH: ${{ steps.source.outputs.copyright_path }}
+        run: |
+          python3 - <<'PY'
+          import fnmatch, os, re
+          from pathlib import Path
+          text = Path(os.environ["COPYRIGHT_PATH"]).read_text(errors="replace")
+          target = Path(os.environ["SF2_PATH"]).relative_to("build/source/extracted").as_posix()
+          paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
+          matched = []
+          for paragraph in paragraphs:
+              fields = {}
+              for line in paragraph.splitlines():
+                  if line and not line[0].isspace() and ": " in line:
+                      key, value = line.split(": ", 1)
+                      fields[key] = value
+              patterns = fields.get("Files", "").split()
+              if any(fnmatch.fnmatchcase(target, pattern) for pattern in patterns):
+                  matched.append((fields.get("Files", ""), fields.get("License", "")))
+          if not matched:
+              raise SystemExit("No Debian copyright stanza applies to the SF2; refusing redistribution")
+          for files, license_id in matched:
+              if not re.search(r"CC[- ]BY[- ]SA[- ]4\.0", license_id, re.I):
+                  raise SystemExit(f"SF2 license not established as CC BY-SA 4.0 ({files}: {license_id}); refusing redistribution")
+          if re.search(r"\b(non[- ]commercial|no derivatives|CC[- ]BY[- ]NC|CC[- ]BY[- ]ND)\b", text, re.I):
+              raise SystemExit("Non-commercial or no-derivatives restriction found; refusing redistribution")
+          if not re.search(r"CC[- ]BY[- ]SA[- ]4\.0", text, re.I):
+              raise SystemExit("Complete CC BY-SA 4.0 terms absent; refusing redistribution")
+          Path("build/source/LICENSE.txt").write_text("Debian copyright and license notice for the exact source package:\n\n" + text)
+          print("The exact SF2 has an applicable CC BY-SA 4.0 stanza and complete notice.")
+          PY
+
+      - name: Generate catalogs twice and verify deterministic output and coverage
+        id: catalogs
+        env:
+          SF2: ${{ steps.source.outputs.sf2_path }}
+        run: |
+          set -euo pipefail
+          python3 sf2_split.py "$SF2" --out-dir build/catalogs --source-name MuseScoreHQ
+          python3 sf2_split.py "$SF2" --out-dir build/repeat --source-name MuseScoreHQ
+          diff -u <(cd build/catalogs && sha256sum *.sf2 | sort) <(cd build/repeat && sha256sum *.sf2 | sort)
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          m = json.loads(Path("build/catalogs/mapping-manifest.json").read_text())
+          rows = [r for c in m["catalogs"].values() for r in c["mapping"]]
+          keys = [(r["original"]["bank"], r["original"]["program"], r["preset"]) for r in rows]
+          if len(rows) != m["source_inventory"]["preset_count"] or len(set(keys)) != len(rows):
+              raise SystemExit("Preset coverage or uniqueness check failed")
+          if not m["catalogs"] or any(not c["preset_count"] for c in m["catalogs"].values()):
+              raise SystemExit("Empty catalog found")
+          expected = {"MuseScoreHQ_" + c["family"].replace(" ", "") + ".sf2" for c in m["catalogs"].values()}
+          actual = {p.name for p in Path("build/catalogs").glob("*.sf2")}
+          if actual != expected:
+              raise SystemExit(f"Catalog filename mismatch: {actual} != {expected}")
+          for p in sorted(Path("build/catalogs").glob("*.sf2")):
+              c = m["catalogs"][p.name]
+              print(f"{p.name}: {c['preset_count']} presets, {c['instrument_count']} instruments, {c['sample_count']} samples, {p.stat().st_size} bytes, SHA-256 {hashlib.sha256(p.read_bytes()).hexdigest()}")
+          print(f"All {len(rows)} source presets mapped exactly once; combined output {m['catalog_inventory']['combined_bytes']} bytes")
+          PY
+
+      - name: Verify FluidSynth load compatibility
+        env:
+          SF2: ${{ steps.source.outputs.sf2_path }}
+        run: |
+          set -euo pipefail
+          python3 dsa.py inspect --sf2 "$SF2" > build/source-inspect.json
+          for sf2 in build/catalogs/*.sf2; do
+            python3 dsa.py inspect --sf2 "$sf2" > "build/$(basename "$sf2").inspect.json"
+          done
+
+      - name: Verify representative audio equivalence for every preset
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check pyfluidsynth
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import fluidsynth
+          source = next(Path("build/source/extracted").rglob("*.sf2"))
+          manifest = json.loads(Path("build/catalogs/mapping-manifest.json").read_text())
+          def make(path):
+              s = fluidsynth.Synth(samplerate=44100, gain=0.8, channels=256, polyphony=256)
+              s.setting("synth.reverb.active", 0)
+              s.setting("synth.chorus.active", 0)
+              sfid = s.sfload(str(path), reset_presets=True)
+              if sfid < 0: raise SystemExit(f"FluidSynth could not load {path}")
+              return s, sfid
+          src, srcid = make(source)
+          checked = 0
+          try:
+              for filename, catalog in manifest["catalogs"].items():
+                  dst, dstid = make(Path("build/catalogs") / filename)
+                  try:
+                      for row in catalog["mapping"]:
+                          old, new = row["original"], row["new"]
+                          if src.program_select(0, srcid, old["bank"], old["program"]) != 0:
+                              raise SystemExit(f"Source preset unavailable: {old}")
+                          if dst.program_select(0, dstid, new["bank"], new["program"]) != 0:
+                              raise SystemExit(f"Catalog preset unavailable: {filename} {new}")
+                          src.all_sounds_off(0); dst.all_sounds_off(0)
+                          if src.noteon(0, 60, 100) != 0 or dst.noteon(0, 60, 100) != 0:
+                              raise SystemExit("Could not start comparison note")
+                          if src.get_samples(8192) != dst.get_samples(8192):
+                              raise SystemExit(f"Audio mismatch: {row}")
+                          src.noteoff(0, 60); dst.noteoff(0, 60)
+                          if src.get_samples(8192) != dst.get_samples(8192):
+                              raise SystemExit(f"Audio tail mismatch: {row}")
+                          checked += 1
+                  finally: dst.delete()
+          finally: src.delete()
+          print(f"Sample-identical renders verified for {checked} presets at MIDI 60, velocity 100, 44.1 kHz, reverb/chorus off.")
+          PY
+
+      - name: Package one ZIP with notices, manifest, and checksums
+        env:
+          PACKAGE_VERSION: ${{ steps.source.outputs.package_version }}
+          PACKAGE_SHA256: ${{ steps.source.outputs.package_sha256 }}
+          SF2_SHA256: ${{ steps.source.outputs.sf2_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/release
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          root = Path("build")
+          catalogs = sorted((root / "catalogs").glob("*.sf2"))
+          if not catalogs: raise SystemExit("Refusing to create an empty archive")
+          m = json.loads((root / "catalogs/mapping-manifest.json").read_text())
+          readme = (
+              "MuseScore General HQ lossless curated SF2 catalogs.\n"
+              f"Debian package version: {os.environ['PACKAGE_VERSION']}\n"
+              f"Debian package SHA-256 (Debian index verified): {os.environ['PACKAGE_SHA256']}\n"
+              f"Source SF2 SHA-256: {os.environ['SF2_SHA256']}\n"
+              "Catalogs generated by DSA sf2_split.py. Source PCM is copied without resampling or normalization; generator/modulator records and stereo sample partners are retained. See LICENSE.txt and mapping-manifest.json.\n"
+          ).encode()
+          files = {"README.txt": readme,
+                   "LICENSE.txt": (root / "source/LICENSE.txt").read_bytes(),
+                   "mapping-manifest.json": (root / "catalogs/mapping-manifest.json").read_bytes()}
+          for p in catalogs: files[p.name] = p.read_bytes()
+          files["SHA256SUMS.txt"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode("ascii")
+          out = root / "release/MuseScoreHQ_Curated_SoundFonts.zip"
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for name, data in sorted(files.items()):
+                  i = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
+                  i.compress_type = zipfile.ZIP_DEFLATED
+                  i.create_system = 3
+                  i.external_attr = 0o100644 << 16
+                  z.writestr(i, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+          digest = hashlib.sha256(out.read_bytes()).hexdigest()
+          Path("build/release/MuseScoreHQ_Curated_SoundFonts.zip.sha256").write_text(f"{digest}  {out.name}\n")
+          print(f"{out}: {out.stat().st_size} bytes; SHA-256 {digest}")
+          PY
+
+      - name: Publish GitHub release
+        id: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dsa-05-musescorehq
+          target_commitish: ${{ github.sha }}
+          name: DSA-05 MuseScore General HQ curated catalogs
+          body: |
+            One ZIP containing every generated nonempty family catalog, the source mapping manifest, Debian copyright/license notice, and checksums.
+            The workflow verifies the Debian package SHA-256 against the signed package index and requires a matching CC BY-SA 4.0 license stanza for the SF2 before processing.
+          draft: false
+          prerelease: false
+          make_latest: false
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          files: |
+            build/release/MuseScoreHQ_Curated_SoundFonts.zip
+            build/release/MuseScoreHQ_Curated_SoundFonts.zip.sha256
+
+      - name: Verify public downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/mlzion/DSA/releases/download/dsa-05-musescorehq
+          for asset in MuseScoreHQ_Curated_SoundFonts.zip MuseScoreHQ_Curated_SoundFonts.zip.sha256; do
+            code=$(curl --fail --silent --show-error --location --retry 3 --output /dev/null --write-out '%{http_code}' --head "$base/$asset")
+            test "$code" = 200
+            echo "Verified $base/$asset"
+          done
