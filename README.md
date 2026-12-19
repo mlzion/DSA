@@ -4,7 +4,7 @@ DSA is a Linux-first toolkit for inspecting, curating, and rendering SoundFont r
 
 ## Status
 
-The DSA-02 WAV renderer is retained. DSA-04 adds a reusable SF2 family splitter and verified FluidR3 GM 3.1 catalogs. Read [curated catalog verification](docs/FLUIDR3_CURATED.md) and [project status](STATUS.md). MuseScore General HQ is gated by the DSA-05 source/license check in the manually triggered workflow; see [DSA-05 status](docs/MUSESCOREHQ_CURATED.md). GeneralUser GS remains deferred.
+The DSA-02 WAV renderer is retained. DSA-04 adds a reusable SF2 family splitter and verified FluidR3 GM 3.1 catalogs. Read [curated catalog verification](docs/FLUIDR3_CURATED.md) and [project status](STATUS.md). MuseScore General HQ 0.2.1 has a documented manual MIT license review; the DSA-05 workflow pins source version 0.2.1-1, verifies checksums, preserves all notices, and builds the catalogs. See [DSA-05 status](docs/MUSESCOREHQ_CURATED.md). GeneralUser GS remains deferred.
 
 Read [project status](STATUS.md), [SoundFont assessment](docs/SOUNDFONT_ASSESSMENT.md), and [licensing gate](docs/LICENSING.md).
 
