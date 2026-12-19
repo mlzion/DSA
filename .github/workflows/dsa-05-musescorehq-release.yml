@@ -127,9 +127,13 @@ jobs:
           from pathlib import Path
           m = json.loads(Path("build/catalogs/mapping-manifest.json").read_text())
           rows = [r for c in m["catalogs"].values() for r in c["mapping"]]
-          keys = [(r["original"]["bank"], r["original"]["program"], r["preset"]) for r in rows]
-          if len(rows) != m["source_inventory"]["preset_count"] or len(set(keys)) != len(rows):
-              raise SystemExit("Preset coverage or uniqueness check failed")
+          source_count = m["source_inventory"]["preset_count"]
+          source_indices = [r["original_index"] for r in rows]
+          expected_indices = set(range(source_count))
+          if len(rows) != source_count or set(source_indices) != expected_indices or len(set(source_indices)) != len(rows):
+              missing = sorted(expected_indices - set(source_indices))
+              repeated = sorted(i for i in set(source_indices) if source_indices.count(i) > 1)
+              raise SystemExit(f"Preset coverage or uniqueness check failed: source={source_count}, mapped={len(rows)}, missing indices={missing}, repeated indices={repeated}")
           if not m["catalogs"] or any(not c["preset_count"] for c in m["catalogs"].values()):
               raise SystemExit("Empty catalog found")
           expected = {"MuseScoreHQ_" + c["family"].replace(" ", "") + ".sf2" for c in m["catalogs"].values()}
