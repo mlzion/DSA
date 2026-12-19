@@ -23,7 +23,9 @@ jobs:
       - name: Install FluidSynth
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfluidsynth3
+          sudo apt-get install --yes libfluidsynth3 debian-archive-keyring
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian stable main' | sudo tee /etc/apt/sources.list.d/debian-stable.list
+          sudo apt-get update
       - name: Run repository tests
         run: python3 -m unittest discover -v
 
