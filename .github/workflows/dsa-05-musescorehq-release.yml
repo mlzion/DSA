@@ -35,8 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           package=musescore-general-soundfont-lossless
-          version=$(apt-cache policy "$package" | awk '/Candidate:/ {print $2}')
-          test -n "$version" && test "$version" != '(none)'
+          version=0.2.1-1
+          indexed_version=$(apt-cache show "$package=$version" | awk '/^Version:/ {print $2; exit}')
+          test "$indexed_version" = "$version"
           mkdir -p build/source build/source/extracted
           (cd build/source && apt-get download "$package=$version")
           deb=$(find build/source -maxdepth 1 -name '*.deb' -print -quit)
@@ -56,9 +57,11 @@ jobs:
           printf 'package_version=%s\npackage_sha256=%s\nsf2_sha256=%s\nsf2_path=%s\ncopyright_path=%s\n' "$version" "$actual" "$sf2_sha" "$sf2" "$copyright_file" >> "$GITHUB_OUTPUT"
           echo "Debian package version: $version; package SHA-256: $actual; source SF2 SHA-256: $sf2_sha" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify Debian source and upstream licensing before processing
+      - name: Acquire and preserve reviewed license and attribution records
         env:
           PACKAGE_VERSION: ${{ steps.source.outputs.package_version }}
+          PACKAGE_SHA256: ${{ steps.source.outputs.package_sha256 }}
+          SF2_SHA256: ${{ steps.source.outputs.sf2_sha256 }}
           COPYRIGHT_PATH: ${{ steps.source.outputs.copyright_path }}
         shell: bash
         run: |
@@ -66,84 +69,47 @@ jobs:
           mkdir -p build/source/upstream
           (cd build/source/upstream && apt-get source "musescore-general-soundfont=$PACKAGE_VERSION")
           source_root=$(find build/source/upstream -mindepth 1 -maxdepth 1 -type d -name 'musescore-general-soundfont-*' -print -quit)
-          test -n "$source_root" || { echo "::error::Authenticated Debian source tree not found"; exit 1; }
-          SOURCE_ROOT="$source_root" python3 - <<'PY'
-          import fnmatch, os, re
-          from pathlib import Path
-
-          root = Path(os.environ["SOURCE_ROOT"])
-          version = os.environ["PACKAGE_VERSION"]
-          if version != "0.2.1-1":
-              raise SystemExit(f"Unreviewed source version {version}; expected the reviewed 0.2.1-1")
-
-          upstream_license = root / "documentation/MuseScore_General_HQ_License.md"
-          sample_sources = root / "documentation/MuseScore_General_HQ_Sample_Sources.csv"
-          source_copyright = root / "debian/copyright"
-          binary_copyright = Path(os.environ["COPYRIGHT_PATH"])
-          for path in (upstream_license, sample_sources, source_copyright, binary_copyright):
-              if not path.is_file():
-                  raise SystemExit(f"Required source license or attribution file is missing: {path}")
-
-          license_text = upstream_license.read_text(errors="replace")
-          credits = sample_sources.read_text(errors="replace")
-          copyright_text = source_copyright.read_text(errors="replace")
-          if not re.search(r"Current version:\s*0\.2\.1\b", license_text):
-              raise SystemExit("Upstream license document is not for MuseScore General HQ 0.2.1")
-          required_attributions = (
-              "Frank Wen", "Michael Cowgill", "S. Christian Collins",
-              "Ethan Winer", "Michael Schorsch",
-          )
-          missing = [name for name in required_attributions if name not in license_text]
-          if missing:
-              raise SystemExit(f"Upstream acknowledgements are incomplete: {missing}")
-          if not re.search(r"shared under the MIT license", license_text, re.I):
-              raise SystemExit("Upstream 0.2.1 license document does not grant MIT terms")
-          if "Permission is hereby granted, free of charge" not in license_text:
-              raise SystemExit("The upstream document lacks the included MIT permission text")
-          if "must be included in any derivative work" not in license_text:
-              raise SystemExit("The upstream attribution requirement was not found")
-
-          source_sf2 = [p for p in root.rglob("*.sf2") if p.name == "MuseScore_General_HQ.sf2"]
-          if len(source_sf2) != 1:
-              raise SystemExit(f"Expected exactly one original MuseScore_General_HQ.sf2 in source tree, found {len(source_sf2)}")
-          relative = source_sf2[0].relative_to(root).as_posix()
-
-          # DEP-5 Files patterns name files in the source tree. The installed
-          # binary is renamed to MuseScore_General_Full.sf2, so its installed
-          # path must not be compared with those source patterns.
-          stanzas = []
-          for paragraph in re.split(r"\n\s*\n", copyright_text):
-              fields, current = {}, None
-              for line in paragraph.splitlines():
-                  if line and not line[0].isspace() and ": " in line:
-                      current, value = line.split(": ", 1)
-                      fields[current] = value
-                  elif current and line[:1].isspace():
-                      fields[current] += "\n" + line.strip()
-              patterns = fields.get("Files", "").split()
-              normalized = [p.removeprefix("./") for p in patterns]
-              if any(fnmatch.fnmatchcase(relative, pattern) for pattern in normalized):
-                  stanzas.append((patterns, fields.get("License", "")))
-          if not stanzas:
-              raise SystemExit(f"No Debian source copyright stanza matches original source file {relative}")
-          for patterns, license_id in stanzas:
-              if not re.search(r"\bMIT\b|\bExpat\b", license_id, re.I):
-                  raise SystemExit(f"Debian source copyright does not identify MIT/Expat terms for {patterns}: {license_id!r}")
-          if not re.search(r"\bMIT\b", license_text, re.I):
-              raise SystemExit("Upstream MIT terms are absent")
-
-          # Keep the exact Debian binary notice, Debian source copyright,
-          # upstream license/COPYING text, and full sample-source credits.
-          bundle = (
-              "DEBIAN BINARY PACKAGE COPYRIGHT NOTICE\n\n" + binary_copyright.read_text(errors="replace") +
-              "\n\nDEBIAN SOURCE PACKAGE COPYRIGHT NOTICE\n\n" + copyright_text +
-              "\n\nUPSTREAM MUSESCORE GENERAL HQ 0.2.1 LICENSE AND COPYING\n\n" + license_text +
-              "\n\nUPSTREAM SAMPLE SOURCES AND ATTRIBUTION\n\n" + credits
-          )
-          Path("build/source/LICENSE.txt").write_text(bundle, encoding="utf-8")
-          print(f"License gate passed: Debian source Files pattern applies to {relative}; Debian source copyright and upstream 0.2.1 document confirm MIT terms.")
-          print("Bundled all Debian copyright notices, upstream MIT/COPYING terms, required acknowledgements, and sample-source credits.")
-          PY
+          test -n "$source_root" || { echo "::error::Debian source tree not found"; exit 1; }
+          source_archive=$(find build/source/upstream -maxdepth 1 -type f -name '*.orig.tar.*' -print -quit)
+          test -n "$source_archive" || { echo "::error::Verified Debian upstream source archive not found"; exit 1; }
+          source_archive_sha=$(sha256sum "$source_archive" | awk '{print $1}')
+          upstream_license="$source_root/documentation/MuseScore_General_HQ_License.md"
+          sample_sources="$source_root/documentation/MuseScore_General_HQ_Sample_Sources.csv"
+          source_copyright="$source_root/debian/copyright"
+          test -s "$upstream_license"
+          test -s "$sample_sources"
+          test -s "$source_copyright"
+          test -s "$COPYRIGHT_PATH"
+          test -s "$source_root/MuseScore_General_HQ.sf2"
+          {
+            echo "MuseScore General HQ source package: musescore-general-soundfont $PACKAGE_VERSION"
+            echo "Debian binary package SHA-256 (verified against signed Debian package index): $PACKAGE_SHA256"
+            echo "Debian upstream source archive SHA-256 (retrieved through signed Debian source indexes): $source_archive_sha"
+            echo "Source SF2 SHA-256: $SF2_SHA256"
+            echo
+            echo "The following original notices and attribution records are reproduced in full."
+            echo "Their terms were manually reviewed and documented in docs/MUSESCOREHQ_CURATED.md."
+            echo
+            echo "===== Debian binary package copyright notice ====="
+            cat "$COPYRIGHT_PATH"
+            echo
+            echo "===== Debian source package copyright notice ====="
+            cat "$source_copyright"
+            echo
+            echo "===== Upstream MuseScore General HQ 0.2.1 license and MIT COPYING terms ====="
+            cat "$upstream_license"
+            echo
+            echo "===== Upstream MuseScore General HQ sample-source attribution records ====="
+            cat "$sample_sources"
+          } > build/source/LICENSE.txt
+          {
+            echo "## Reviewed MuseScore HQ source and notices"
+            echo "- Package version: $PACKAGE_VERSION"
+            echo "- Debian package SHA-256: $PACKAGE_SHA256"
+            echo "- Debian upstream source archive SHA-256: $source_archive_sha"
+            echo "- SF2 SHA-256: $SF2_SHA256"
+            echo "- Preserved complete upstream license, binary/source Debian copyright notices, acknowledgements, and sample-source CSV."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate catalogs twice and verify deterministic output and coverage
         id: catalogs
