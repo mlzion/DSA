@@ -140,7 +140,7 @@ jobs:
           source = next(Path("build/source/extracted").rglob("*.sf2"))
           manifest = json.loads(Path("build/catalogs/mapping-manifest.json").read_text())
           def make(path):
-              s = fluidsynth.Synth(samplerate=44100, gain=0.8, channels=256, polyphony=256)
+              s = fluidsynth.Synth(samplerate=44100, gain=0.8)
               s.setting("synth.reverb.active", 0)
               s.setting("synth.chorus.active", 0)
               sfid = s.sfload(str(path), reset_presets=True)
