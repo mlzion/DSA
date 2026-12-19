@@ -1,5 +1,7 @@
 # FluidR3 GM curated catalogs
 
+**Owner acceptance:** The owner accepted the FluidR3 family catalogs in SimpleDAW (recorded for DSA-05 authorization). The source identity, license, catalog inventory, and verification details follow.
+
 Generated with `sf2_split.py` from the original FluidR3 GM 3.1 SoundFont. The splitter copies referenced SF2 zones and sample ranges, remaps table indices, removes unreferenced instruments and samples, and leaves PCM values unchanged. It does not resample, normalize, or combine sources.
 
 ## Reproduce
