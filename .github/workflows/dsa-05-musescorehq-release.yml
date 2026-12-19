@@ -23,8 +23,8 @@ jobs:
       - name: Install FluidSynth
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libfluidsynth3 debian-archive-keyring
-          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian stable main' | sudo tee /etc/apt/sources.list.d/debian-stable.list
+          sudo apt-get install --yes libfluidsynth3 debian-archive-keyring dpkg-dev
+          printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian stable main' 'deb-src [arch=amd64 signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian stable main' | sudo tee /etc/apt/sources.list.d/debian-stable.list
           sudo apt-get update
       - name: Run repository tests
         run: python3 -m unittest discover -v
@@ -56,38 +56,93 @@ jobs:
           printf 'package_version=%s\npackage_sha256=%s\nsf2_sha256=%s\nsf2_path=%s\ncopyright_path=%s\n' "$version" "$actual" "$sf2_sha" "$sf2" "$copyright_file" >> "$GITHUB_OUTPUT"
           echo "Debian package version: $version; package SHA-256: $actual; source SF2 SHA-256: $sf2_sha" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify SF2-specific license before processing
+      - name: Verify Debian source and upstream licensing before processing
         env:
-          SF2_PATH: ${{ steps.source.outputs.sf2_path }}
+          PACKAGE_VERSION: ${{ steps.source.outputs.package_version }}
           COPYRIGHT_PATH: ${{ steps.source.outputs.copyright_path }}
+        shell: bash
         run: |
-          python3 - <<'PY'
+          set -euo pipefail
+          mkdir -p build/source/upstream
+          (cd build/source/upstream && apt-get source "musescore-general-soundfont=$PACKAGE_VERSION")
+          source_root=$(find build/source/upstream -mindepth 1 -maxdepth 1 -type d -name 'musescore-general-soundfont-*' -print -quit)
+          test -n "$source_root" || { echo "::error::Authenticated Debian source tree not found"; exit 1; }
+          SOURCE_ROOT="$source_root" python3 - <<'PY'
           import fnmatch, os, re
           from pathlib import Path
-          text = Path(os.environ["COPYRIGHT_PATH"]).read_text(errors="replace")
-          target = Path(os.environ["SF2_PATH"]).relative_to("build/source/extracted").as_posix()
-          paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
-          matched = []
-          for paragraph in paragraphs:
-              fields = {}
+
+          root = Path(os.environ["SOURCE_ROOT"])
+          version = os.environ["PACKAGE_VERSION"]
+          if version != "0.2.1-1":
+              raise SystemExit(f"Unreviewed source version {version}; expected the reviewed 0.2.1-1")
+
+          upstream_license = root / "documentation/MuseScore_General_HQ_License.md"
+          sample_sources = root / "documentation/MuseScore_General_HQ_Sample_Sources.csv"
+          source_copyright = root / "debian/copyright"
+          binary_copyright = Path(os.environ["COPYRIGHT_PATH"])
+          for path in (upstream_license, sample_sources, source_copyright, binary_copyright):
+              if not path.is_file():
+                  raise SystemExit(f"Required source license or attribution file is missing: {path}")
+
+          license_text = upstream_license.read_text(errors="replace")
+          credits = sample_sources.read_text(errors="replace")
+          copyright_text = source_copyright.read_text(errors="replace")
+          if not re.search(r"Current version:\s*0\.2\.1\b", license_text):
+              raise SystemExit("Upstream license document is not for MuseScore General HQ 0.2.1")
+          required_attributions = (
+              "Frank Wen", "Michael Cowgill", "S. Christian Collins",
+              "Ethan Winer", "Michael Schorsch",
+          )
+          missing = [name for name in required_attributions if name not in license_text]
+          if missing:
+              raise SystemExit(f"Upstream acknowledgements are incomplete: {missing}")
+          if not re.search(r"shared under the MIT license", license_text, re.I):
+              raise SystemExit("Upstream 0.2.1 license document does not grant MIT terms")
+          if "Permission is hereby granted, free of charge" not in license_text:
+              raise SystemExit("The upstream document lacks the included MIT permission text")
+          if "must be included in any derivative work" not in license_text:
+              raise SystemExit("The upstream attribution requirement was not found")
+
+          source_sf2 = [p for p in root.rglob("*.sf2") if p.name == "MuseScore_General_HQ.sf2"]
+          if len(source_sf2) != 1:
+              raise SystemExit(f"Expected exactly one original MuseScore_General_HQ.sf2 in source tree, found {len(source_sf2)}")
+          relative = source_sf2[0].relative_to(root).as_posix()
+
+          # DEP-5 Files patterns name files in the source tree. The installed
+          # binary is renamed to MuseScore_General_Full.sf2, so its installed
+          # path must not be compared with those source patterns.
+          stanzas = []
+          for paragraph in re.split(r"\n\s*\n", copyright_text):
+              fields, current = {}, None
               for line in paragraph.splitlines():
                   if line and not line[0].isspace() and ": " in line:
-                      key, value = line.split(": ", 1)
-                      fields[key] = value
+                      current, value = line.split(": ", 1)
+                      fields[current] = value
+                  elif current and line[:1].isspace():
+                      fields[current] += "\n" + line.strip()
               patterns = fields.get("Files", "").split()
-              if any(fnmatch.fnmatchcase(target, pattern) for pattern in patterns):
-                  matched.append((fields.get("Files", ""), fields.get("License", "")))
-          if not matched:
-              raise SystemExit("No Debian copyright stanza applies to the SF2; refusing redistribution")
-          for files, license_id in matched:
-              if not re.search(r"CC[- ]BY[- ]SA[- ]4\.0", license_id, re.I):
-                  raise SystemExit(f"SF2 license not established as CC BY-SA 4.0 ({files}: {license_id}); refusing redistribution")
-          if re.search(r"\b(non[- ]commercial|no derivatives|CC[- ]BY[- ]NC|CC[- ]BY[- ]ND)\b", text, re.I):
-              raise SystemExit("Non-commercial or no-derivatives restriction found; refusing redistribution")
-          if not re.search(r"CC[- ]BY[- ]SA[- ]4\.0", text, re.I):
-              raise SystemExit("Complete CC BY-SA 4.0 terms absent; refusing redistribution")
-          Path("build/source/LICENSE.txt").write_text("Debian copyright and license notice for the exact source package:\n\n" + text)
-          print("The exact SF2 has an applicable CC BY-SA 4.0 stanza and complete notice.")
+              normalized = [p.removeprefix("./") for p in patterns]
+              if any(fnmatch.fnmatchcase(relative, pattern) for pattern in normalized):
+                  stanzas.append((patterns, fields.get("License", "")))
+          if not stanzas:
+              raise SystemExit(f"No Debian source copyright stanza matches original source file {relative}")
+          for patterns, license_id in stanzas:
+              if not re.search(r"\bMIT\b|\bExpat\b", license_id, re.I):
+                  raise SystemExit(f"Debian source copyright does not identify MIT/Expat terms for {patterns}: {license_id!r}")
+          if not re.search(r"\bMIT\b", license_text, re.I):
+              raise SystemExit("Upstream MIT terms are absent")
+
+          # Keep the exact Debian binary notice, Debian source copyright,
+          # upstream license/COPYING text, and full sample-source credits.
+          bundle = (
+              "DEBIAN BINARY PACKAGE COPYRIGHT NOTICE\n\n" + binary_copyright.read_text(errors="replace") +
+              "\n\nDEBIAN SOURCE PACKAGE COPYRIGHT NOTICE\n\n" + copyright_text +
+              "\n\nUPSTREAM MUSESCORE GENERAL HQ 0.2.1 LICENSE AND COPYING\n\n" + license_text +
+              "\n\nUPSTREAM SAMPLE SOURCES AND ATTRIBUTION\n\n" + credits
+          )
+          Path("build/source/LICENSE.txt").write_text(bundle, encoding="utf-8")
+          print(f"License gate passed: Debian source Files pattern applies to {relative}; Debian source copyright and upstream 0.2.1 document confirm MIT terms.")
+          print("Bundled all Debian copyright notices, upstream MIT/COPYING terms, required acknowledgements, and sample-source credits.")
           PY
 
       - name: Generate catalogs twice and verify deterministic output and coverage
@@ -221,7 +276,7 @@ jobs:
           name: DSA-05 MuseScore General HQ curated catalogs
           body: |
             One ZIP containing every generated nonempty family catalog, the source mapping manifest, Debian copyright/license notice, and checksums.
-            The workflow verifies the Debian package SHA-256 against the signed package index and requires a matching CC BY-SA 4.0 license stanza for the SF2 before processing.
+            The workflow verifies the Debian package SHA-256 against the signed package index and checks the Debian source-tree copyright pattern against the original SF2 and validates the upstream 0.2.1 MIT terms before processing.
           draft: false
           prerelease: false
           make_latest: false
