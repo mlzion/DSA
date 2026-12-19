@@ -1,15 +1,31 @@
 # MuseScore General HQ curated catalogs
 
+## Manual license review
+
+Reviewed 2026-12-19 for Debian source package 0.2.1-1 and its upstream MuseScore General HQ 0.2.1 asset.
+
+Sources reviewed:
+
+- [Upstream HQ license document](https://sources.debian.org/src/musescore-general-soundfont/0.2.1-1/documentation/MuseScore_General_HQ_License.md/)
+- [Debian copyright notice](https://sources.debian.org/src/musescore-general-soundfont/0.2.1-1/debian/copyright/)
+- [Upstream sample-source records](https://sources.debian.org/src/musescore-general-soundfont/0.2.1-1/documentation/MuseScore_General_HQ_Sample_Sources.csv/)
+
+The upstream license identifies version 0.2.1 (28 September 2021), states that MuseScore_General_HQ is shared under the MIT license as described in COPYING, and requires its acknowledgements and copyright notices in derivative works. The MIT grant permits modification and redistribution subject to keeping the notices.
+
+The Debian notice identifies the HQ SoundFont as MIT, with some parts public domain or CC0. It also attributes MuseScore Drumline samples (CC0), the AKAI S5000 piano (verified public domain), VCSL and VSCO 2.1.1 Community Edition contributions (CC0), and the FluidR3/FluidR3Mono components (MIT), alongside named contributors and Debian packaging credits.
+
+I reviewed the sample-source CSV (228 lines). Its explicit sample license entries include public domain, CC0 1.0, and MIT. Its named source contributions and modifications are recorded in the CSV; no non-commercial, no-derivatives, or other conflicting redistribution restriction appears in the reviewed sample-source records or Debian copyright notice. The review relies on the stated MIT grant plus those component credits and notices; it does not infer that separate SoundFont editions share these terms.
+
+The release ZIP must preserve, in full, the upstream HQ license/COPYING document, both Debian copyright notices, the acknowledgement text, and the complete sample-source CSV. The DSA-05 workflow does not parse or reinterpret legal text. It pins package version 0.2.1-1, uses Debian's signed package/source indexes, checks the binary package against its indexed SHA-256, pins the upstream source archive to SHA-256 `0e481d40ac7114d6aef5bdcf7d0246829b8f8873de02049896cd120d8490bcae`, and records the source SF2 checksum.
+
 ## DSA-05 execution status
 
-The dedicated workflow is [dsa-05-musescorehq-release.yml](../.github/workflows/dsa-05-musescorehq-release.yml). It acquires Debian binary package `musescore-general-soundfont-lossless` and its matching source package at exact version `0.2.1-1`, verifying the package/source metadata through Debian's signed stable repository. The failed run confirmed the installed binary is named `MuseScore_General_Full.sf2`; Debian copyright `Files:` patterns refer to paths in the source tree, where the upstream asset is `MuseScore_General_HQ.sf2`.
+The dedicated manually triggered workflow is [dsa-05-musescorehq-release.yml](../.github/workflows/dsa-05-musescorehq-release.yml). It acquires the exact Debian lossless package/source version, verifies source authenticity and checksums, and copies the reviewed notices and sample-source records into the archive license file.
 
-The correction checks the source package's `debian/copyright` patterns against that original source-tree file. It also verifies the exact upstream 0.2.1 license document, its included MIT/COPYING grant and required acknowledgements, and the sample-source CSV. The resulting archive license file retains both Debian copyright notices, the upstream license text and the complete sample-source attribution CSV. This recognizes the upstream MIT grant while preserving its contributor and per-sample provenance; the gate still stops if those source files, matching Debian copyright stanza, version, or license text do not verify.
+The existing `sf2_split.py` and `dsa.py` pipeline then checks deterministic generation, preset coverage, FluidSynth load compatibility, and representative audio equivalence. The ZIP packages every nonempty family catalog, mapping manifest, licensing/attribution records, and checksums. Publication uses workflow-scoped `GITHUB_TOKEN` permissions and release tag `dsa-05-musescorehq`, followed by public URL checks.
 
-After the license gate it uses the existing `sf2_split.py` and `dsa.py` utilities. It checks repeat-generation hashes, preset coverage, FluidSynth load compatibility, and sample-identical representative renders for every mapped preset. It packages all nonempty family catalogs into one deterministic `MuseScoreHQ_Curated_SoundFonts.zip` with the license notice, source mapping manifest, and checksums. Publication uses workflow-scoped `GITHUB_TOKEN` permissions and tag `dsa-05-musescorehq`, then checks public asset URLs.
+The license review is complete, but the corrected workflow has not yet been run. Binary package/SF2 hashes from the corrected run, catalog counts, file sizes, build verification results, and release URL remain pending.
 
-The source and license correction is committed, but the corrected workflow has not yet been run. No newly verified source checksum, catalog counts, file sizes, build verification result, or release URL is recorded yet. These results are produced only by a successful workflow run; the release is withheld automatically if the source or license gate fails.
-
-Run the workflow from the [DSA-05 Actions page](https://github.com/mlzion/DSA/actions/workflows/dsa-05-musescorehq-release.yml): select **Run workflow**, choose `main`, and start it. Review the run summary and logs for exact source and verification results. A successful run publishes the ZIP at:
+Run the workflow from the [DSA-05 Actions page](https://github.com/mlzion/DSA/actions/workflows/dsa-05-musescorehq-release.yml): select **Run workflow**, choose `main`, and start it. A successful run publishes the ZIP at:
 
 `https://github.com/mlzion/DSA/releases/download/dsa-05-musescorehq/MuseScoreHQ_Curated_SoundFonts.zip`
