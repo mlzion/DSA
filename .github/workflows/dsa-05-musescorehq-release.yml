@@ -73,6 +73,8 @@ jobs:
           source_archive=$(find build/source/upstream -maxdepth 1 -type f -name '*.orig.tar.*' -print -quit)
           test -n "$source_archive" || { echo "::error::Verified Debian upstream source archive not found"; exit 1; }
           source_archive_sha=$(sha256sum "$source_archive" | awk '{print $1}')
+          expected_source_archive_sha=0e481d40ac7114d6aef5bdcf7d0246829b8f8873de02049896cd120d8490bcae
+          test "$source_archive_sha" = "$expected_source_archive_sha" || { echo "::error::Upstream source archive SHA-256 differs from reviewed 0.2.1 source"; exit 1; }
           upstream_license="$source_root/documentation/MuseScore_General_HQ_License.md"
           sample_sources="$source_root/documentation/MuseScore_General_HQ_Sample_Sources.csv"
           source_copyright="$source_root/debian/copyright"
@@ -242,7 +244,7 @@ jobs:
           name: DSA-05 MuseScore General HQ curated catalogs
           body: |
             One ZIP containing every generated nonempty family catalog, the source mapping manifest, Debian copyright/license notice, and checksums.
-            The workflow verifies the Debian package SHA-256 against the signed package index and checks the Debian source-tree copyright pattern against the original SF2 and validates the upstream 0.2.1 MIT terms before processing.
+            The workflow pins Debian package version 0.2.1-1, verifies binary and source authenticity/checksums through Debian's signed repositories plus the reviewed upstream source hash, and includes the manually reviewed license and attribution records.
           draft: false
           prerelease: false
           make_latest: false
