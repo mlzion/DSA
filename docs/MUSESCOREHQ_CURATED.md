@@ -24,7 +24,9 @@ The dedicated manually triggered workflow is [dsa-05-musescorehq-release.yml](..
 
 The existing `sf2_split.py` and `dsa.py` pipeline then checks deterministic generation, preset coverage, FluidSynth load compatibility, and representative audio equivalence. The ZIP packages every nonempty family catalog, mapping manifest, licensing/attribution records, and checksums. Publication uses workflow-scoped `GITHUB_TOKEN` permissions and release tag `dsa-05-musescorehq`, followed by public URL checks.
 
-The license review is complete, but the corrected workflow has not yet been run. Binary package/SF2 hashes from the corrected run, catalog counts, file sizes, build verification results, and release URL remain pending.
+The license review is complete. Review of failed run [50436420676](https://github.com/mlzion/DSA/actions/runs/50436420676) found the coverage failure followed generation of 196 presets in 16 catalogs. The splitter had limited melodic selection to banks 0, 8, 9, and 16, omitting MuseScore HQ's additional melodic banks. It now groups all non-percussion bank presets by GM program family, while retaining bank 128 presets in Percussion. The manifest records each source `phdr` index, and the workflow verifies exact index coverage and uniqueness instead of relying on bank/program/name tuples. FluidR3's existing bank selections are unchanged by the broader rule.
+
+The corrected workflow has not yet been run. Binary package/SF2 hashes from the corrected run, final catalog counts, file sizes, build verification results, and release URL remain pending.
 
 Run the workflow from the [DSA-05 Actions page](https://github.com/mlzion/DSA/actions/workflows/dsa-05-musescorehq-release.yml): select **Run workflow**, choose `main`, and start it. A successful run publishes the ZIP at:
 
